@@ -696,10 +696,10 @@ function renderPlanSection(sec) {
       <button class="tab add" data-act="new-group" data-sec="${sec.id}">＋ Group</button>
     </div>
     ${cur ? `<div class="group-head"><span class="gh-icon">${esc(cur.icon)}</span><span class="gh-name">${esc(cur.name)}</span><button class="btn btn-ghost btn-sm" data-act="edit-group" data-sec="${sec.id}" data-id="${cur.id}">Edit group</button></div>` : ''}
-    <form class="card quick-add" data-form="quick-plan" data-sec="${sec.id}" data-group="${cur?.id || ''}">
-      <span style="color:var(--ink-3);font-size:18px">＋</span>
-      <input name="title" placeholder="Add a plan…" autocomplete="off" />
-      <input name="due" type="date" aria-label="Due date" />
+    <form class="card plan-add" data-form="quick-plan" data-sec="${sec.id}" data-group="${cur?.id || ''}">
+      <input name="title" placeholder="Add a plan…" autocomplete="off" enterkeyhint="done" />
+      <label class="due-chip" aria-label="Due date"><span class="due-txt">📅</span><input name="due" type="date" /></label>
+      <button class="btn btn-primary btn-sm" type="submit">Add</button>
     </form>
     ${!ps.length ? `<div class="empty" style="margin-top:14px"><div class="e-icon">${cur ? esc(cur.icon) : '🎯'}</div>${cur ? `Nothing in ${esc(cur.name)} yet` : 'What do you want to get done?'}${!cur && !gl.length ? '<br/><span style="font-size:13px">Tip: use ＋ Group to split plans, e.g. School or Work</span>' : ''}</div>` : ''}
     ${block('overdue', '⚠️ Overdue')}
@@ -2123,9 +2123,16 @@ document.addEventListener('submit', (e) => {
     save(); render(); setTimeout(() => $('[data-form="quick-prayer"] input')?.focus(), 0);
   }
   if (f.dataset.form === 'quick-plan') {
-    const v = f.title.value.trim(); if (!v) return;
+    const v = f.title.value.trim(); if (!v) { f.title.focus(); return toast('Type a plan first'); }
     S.plans.push({ id: uid(), sectionId: f.dataset.sec, groupId: f.dataset.group || '', title: v, note: '', due: f.due.value || '', priority: 0, done: false, steps: [], created: Date.now() });
-    save(); render(); setTimeout(() => $('[data-form="quick-plan"] input[name="title"]')?.focus(), 0);
+    save(); render(); toast(`Added ✓`); setTimeout(() => $('[data-form="quick-plan"] input[name="title"]')?.focus(), 0);
+  }
+});
+// show the picked date on the chip
+document.addEventListener('change', (e) => {
+  if (e.target.name === 'due' && e.target.closest('.due-chip')) {
+    const v = e.target.value; const chip = e.target.closest('.due-chip');
+    chip.classList.toggle('set', !!v); chip.querySelector('.due-txt').textContent = v ? `📅 ${dueLabel(v).replace(/ · D-\d+$/, '')}` : '📅';
   }
 });
 document.addEventListener('input', (e) => {
