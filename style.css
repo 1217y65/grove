@@ -955,3 +955,15 @@ body.gated .app, body.gated .toast:not(.show) { visibility: hidden; }
 .simple-opt input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--g-700); flex-shrink: 0; }
 .simple-opt span { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .simple-opt small { color: var(--ink-3); font-size: 12.5px; }
+
+/* book lines: p. + quote */
+.b-lines { display: flex; flex-direction: column; gap: 8px; }
+.b-line { display: flex; align-items: flex-start; gap: 8px; background: var(--paper); border: 1px solid var(--line); border-left: 3px solid var(--g-500); border-radius: 10px; padding: 8px 6px 8px 10px; }
+.b-line .pg { display: flex; align-items: center; gap: 1px; flex-shrink: 0; height: 30px; padding: 0 7px; border-radius: 8px; background: var(--g-100); color: var(--g-700); font-size: 12.5px; font-weight: 700; }
+.b-line .pg-in { width: 34px; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; padding: 0; }
+.b-line .pg-in::placeholder { color: var(--g-300); }
+.b-line .line-in { flex: 1; min-width: 0; border: 0; background: transparent; resize: none; font-size: 15px; line-height: 1.6; padding: 4px 0; overflow: hidden; word-break: keep-all; }
+.b-line .pg-in:focus-visible, .b-line .line-in:focus-visible { outline: none; }
+.b-line:focus-within { border-color: var(--g-500); }
+.b-line .x { width: 28px; height: 28px; border-radius: 8px; color: var(--ink-3); flex-shrink: 0; }
+.pc-lines { font-size: 12px; color: var(--g-600); font-weight: 600; }

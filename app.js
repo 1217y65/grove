@@ -801,6 +801,7 @@ function posterCard(x) {
     <div class="pc-title">${esc(x.title || 'Untitled')}</div>
     ${sub ? `<div class="pc-sub">${esc(sub)}</div>` : ''}
     ${x.rating ? `<div class="pc-rate">★ ${x.rating}.0</div>` : ''}
+    ${(x.lines || []).length ? `<div class="pc-lines">📑 ${x.lines.length} line${x.lines.length === 1 ? '' : 's'}</div>` : ''}
     ${x.note ? `<div class="pc-note">${esc(plain(x.note)).trim()}</div>` : ''}
   </button>`;
 }
@@ -1089,7 +1090,7 @@ function searchResults(q) {
   const ms = S.memos.filter((m) => (m.title + ' ' + plain(m.body)).toLowerCase().includes(lq)).sort((a, b) => b.updated - a.updated);
   const ps = S.plans.filter((p) => (p.title + ' ' + plain(p.note || '') + ' ' + (p.steps || []).map((s) => s.text).join(' ')).toLowerCase().includes(lq));
   const rs = S.routines.filter((r) => r.name.toLowerCase().includes(lq));
-  const xs = S.inspos.filter((x) => [x.title, x.who, x.text, plain(x.note)].join(' ').toLowerCase().includes(lq));
+  const xs = S.inspos.filter((x) => [x.title, x.who, x.text, plain(x.note), ...(x.lines || []).map((l) => l.text)].join(' ').toLowerCase().includes(lq));
   const fs = S.faith.filter((x) => [x.title, plain(x.note), x.passage, x.apply, x.pray, x.text, x.ref, x.who, x.answer].join(' ').toLowerCase().includes(lq));
   const wds = S.words.filter((x) => [x.word, x.meaning, x.example, x.note, x.pron].join(' ').toLowerCase().includes(lq));
   if (!ms.length && !ps.length && !rs.length && !xs.length && !fs.length && !wds.length) return `<div class="empty" style="margin-top:18px">No results for "${esc(q)}"</div>`;
@@ -1383,11 +1384,12 @@ function openPlan(id) {
   if (!p.title) setTimeout(() => $('#pTitle').focus(), 280);
 }
 
-const inspoHas = (x) => [x.title, x.text, plain(x.note), x.who, x.url].some((v) => (v || '').trim()) || !!x.img;
+const inspoHas = (x) => [x.title, x.text, plain(x.note), x.who, x.url, ...(x.lines || []).map((l) => l.text)].some((v) => (v || '').trim()) || !!x.img;
 function openInspo(id, draft) {
   const x = draft || S.inspos.find((i) => i.id === id);
   if (!x) return;
   const isNew = !!draft;
+  if (x.kind === 'book' && !x.lines && (x.text || '').trim()) { x.lines = [{ id: uid(), pg: '', text: x.text }]; x.text = ''; }
   const upd = () => { x.updated = Date.now(); save(true); };
   const grow = (el) => growKeep(el, 0.42);
   const draw = () => {
@@ -1421,10 +1423,30 @@ function openInspo(id, draft) {
         ${x.yt ? `<div class="yt-embed"><iframe src="https://www.youtube-nocookie.com/embed/${x.yt}?rel=0&playsinline=1" title="YouTube" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>` : ''}`}
       <label class="thought-label" for="iNote">Thoughts</label>
       ${richEditor('iNote', x.note, 'thought-input', isQ ? 'Why does this stay with you?' : 'What did it leave you with?')}
-      ${isQ ? '' : `<div class="field" style="margin-top:18px"><label>Favorite line (optional)</label><textarea class="textarea" id="iText" style="min-height:70px" placeholder="A line that stayed with you">${esc(x.text)}</textarea></div>`}`;
+      ${isQ ? '' : x.kind === 'book' ? `<div class="field" style="margin-top:18px"><span class="field-label">Lines <span style="color:var(--ink-3);font-weight:500">${(x.lines || []).length || ''}</span></span>
+          <div class="b-lines" id="bLines">${(x.lines || []).map((l) => `<div class="b-line" data-lid="${l.id}"><label class="pg"><span>p.</span><input class="pg-in" inputmode="numeric" value="${esc(l.pg)}" placeholder="—" /></label><textarea class="line-in" rows="1" placeholder="Write the line…">${esc(l.text)}</textarea><button class="x" data-del-line="${l.id}" aria-label="Remove line">✕</button></div>`).join('')}</div>
+          <button type="button" class="btn btn-ghost btn-sm" id="bAddLine" style="margin-top:8px">＋ Add line</button></div>`
+        : `<div class="field" style="margin-top:18px"><label>Favorite line (optional)</label><textarea class="textarea" id="iText" style="min-height:70px" placeholder="A line that stayed with you">${esc(x.text)}</textarea></div>`}`;
     hydrateImgs($('#inspoForm'));
     $('#iTitle')?.addEventListener('input', (e) => { x.title = e.target.value; upd(); });
     $('#iText')?.addEventListener('input', (e) => { x.text = e.target.value; upd(); });
+    // book lines: page + quote, add as many as you like
+    const fitLine = (ta) => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px`; };
+    $$('#bLines .line-in').forEach(fitLine);
+    $('#bLines')?.addEventListener('input', (e) => {
+      const row = e.target.closest('.b-line'); if (!row) return;
+      const l = (x.lines || []).find((v) => v.id === row.dataset.lid); if (!l) return;
+      if (e.target.classList.contains('pg-in')) l.pg = e.target.value.trim(); else { l.text = e.target.value; fitLine(e.target); }
+      upd();
+    });
+    $('#bLines')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-del-line]'); if (!b) return;
+      x.lines = (x.lines || []).filter((v) => v.id !== b.dataset.delLine); upd(); draw();
+    });
+    $('#bAddLine')?.addEventListener('click', () => {
+      x.lines ||= []; const l = { id: uid(), pg: '', text: '' }; x.lines.push(l); upd(); draw();
+      setTimeout(() => $(`.b-line[data-lid="${l.id}"] .pg-in`)?.focus(), 30);
+    });
     $('#iWho')?.addEventListener('input', (e) => { x.who = e.target.value; upd(); });
     bindRich($('#iNote'), (v) => { x.note = v; upd(); });
     $('#iDate')?.addEventListener('change', (e) => { x.date = e.target.value; upd(); });
@@ -1466,6 +1488,7 @@ function openInspo(id, draft) {
     type: 'inspo', id: x.id, isNew, item: x,
     onClose() {
       // back gestures / Escape keep what was written; only the ✕ button discards a new draft
+      if (x.lines) x.lines = x.lines.filter((l) => (l.text || '').trim() || (l.pg || '').trim());
       if (this.isNew) { if (inspoHas(x) && !this.discard) S.inspos.push(x); else if (x.img) imgDel(x.img); }
       else if (!inspoHas(x)) S.inspos = S.inspos.filter((i) => i.id !== x.id);
       save(true);
