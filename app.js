@@ -125,7 +125,7 @@ function normalize(d) {
     if (!d.sections.some((s) => s.type === 'words')) d.sections.push({ id: uid(), name: 'Words', icon: '📒', type: 'words', created: 1763510000000 });
     d.v = 5;
   }
-  d.sections.forEach((s) => { if (s.type === 'plan') s.groups ||= []; });
+  d.sections.forEach((s) => { if (s.type === 'plan') { s.groups ||= []; s.groups.forEach((g) => { if (g.simple === undefined && /버킷|bucket/i.test(g.name)) g.simple = true; }); } });
   d.routines.forEach((r) => { if (!Array.isArray(r.times)) r.times = r.time ? [r.time] : []; delete r.time; });
   return d;
 }
@@ -652,6 +652,16 @@ function groupOf(p) {
   const sec = S.sections.find((s) => s.id === p.sectionId);
   return (sec?.groups || []).find((g) => g.id === p.groupId) || null;
 }
+function bucketRow(p) {
+  return `<div class="card plan bucket${p.done ? ' done' : ''}">
+    <button class="check${p.done ? ' on' : ''}" data-act="toggle-plan" data-id="${p.id}" aria-label="Done">${svgCheck}</button>
+    <button class="p-main" data-act="open-plan" data-id="${p.id}">
+      <div class="p-title">${esc(p.title || 'Untitled')}</div>
+      ${p.note && plain(p.note) ? `<div class="b-note">${esc(plain(p.note))}</div>` : ''}
+      ${p.done && p.doneAt ? `<div class="b-when">✨ ${dueLabel(dkey(new Date(p.doneAt))).replace(/ · D-\d+$/, '')}</div>` : ''}
+    </button>
+  </div>`;
+}
 function planRow(p, showSec, showGroup) {
   const g = planGroup(p);
   const grp = showGroup ? groupOf(p) : null;
@@ -662,7 +672,7 @@ function planRow(p, showSec, showGroup) {
       <button class="p-main" data-act="open-plan" data-id="${p.id}">
         <div class="p-title">${esc(p.title || 'Untitled')}</div>
         <div class="p-meta">
-          <span class="prio p${p.priority || 0}"></span>
+          ${groupOf(p)?.simple ? '' : `<span class="prio p${p.priority || 0}"></span>`}
           ${p.due ? `<span class="chip${g === 'overdue' ? ' over' : g === 'today' ? ' today' : ''}">📅 ${dueLabel(p.due)}</span>` : ''}
           ${p.steps?.length ? `<span class="chip">${sd}/${p.steps.length}</span><span class="mini-bar"><i style="width:${(sd / p.steps.length) * 100}%"></i></span>` : ''}
           ${grp ? `<span class="chip sec">${esc(grp.icon)} ${esc(grp.name)}</span>` : ''}
@@ -678,6 +688,7 @@ function renderPlanSection(sec) {
   const all = S.plans.filter((p) => p.sectionId === sec.id);
   const ps = cur ? all.filter((p) => p.groupId === cur.id) : all;
   const showGroup = !cur && gl.length > 0;
+  const simple = !!cur?.simple;
   const groups = { overdue: [], today: [], upcoming: [], nodate: [], done: [] };
   ps.forEach((p) => groups[planGroup(p)].push(p));
   const sortDue = (a, b) => (a.due || '').localeCompare(b.due || '') || (b.priority || 0) - (a.priority || 0);
@@ -697,18 +708,25 @@ function renderPlanSection(sec) {
     </div>
     ${cur ? `<div class="group-head"><span class="gh-icon">${esc(cur.icon)}</span><span class="gh-name">${esc(cur.name)}</span><button class="btn btn-ghost btn-sm" data-act="edit-group" data-sec="${sec.id}" data-id="${cur.id}">Edit group</button></div>` : ''}
     <form class="card plan-add" data-form="quick-plan" data-sec="${sec.id}" data-group="${cur?.id || ''}">
-      <input name="title" placeholder="Add a plan…" autocomplete="off" enterkeyhint="done" />
-      <label class="due-chip" aria-label="Due date"><span class="due-txt">📅</span><input name="due" type="date" /></label>
+      <input name="title" placeholder="${simple ? `Add to ${esc(cur.name)}…` : 'Add a plan…'}" autocomplete="off" enterkeyhint="done" />
+      ${simple ? '' : '<label class="due-chip" aria-label="Due date"><span class="due-txt">📅</span><input name="due" type="date" /></label>'}
       <button class="btn btn-primary btn-sm" type="submit">Add</button>
     </form>
     ${!ps.length ? `<div class="empty" style="margin-top:14px"><div class="e-icon">${cur ? esc(cur.icon) : '🎯'}</div>${cur ? `Nothing in ${esc(cur.name)} yet` : 'What do you want to get done?'}${!cur && !gl.length ? '<br/><span style="font-size:13px">Tip: use ＋ Group to split plans, e.g. School or Work</span>' : ''}</div>` : ''}
+    ${simple ? (() => {
+      const openList = ps.filter((p) => !p.done).sort((a, b) => a.created - b.created);
+      return `${openList.length ? `<div class="list bucket-list">${openList.map(bucketRow).join('')}</div>` : ''}
+      ${groups.done.length ? `<details class="done-group"${view.showDone ? ' open' : ''}>
+        <summary class="section-title">✨ Done <span class="count">${groups.done.length}</span><span class="link">Show / hide</span></summary>
+        <div class="list bucket-list">${groups.done.map(bucketRow).join('')}</div></details>` : ''}`;
+    })() : `
     ${block('overdue', '⚠️ Overdue')}
     ${block('today', '☀️ Today')}
     ${block('upcoming', '🗓️ Upcoming')}
     ${block('nodate', '📋 Someday')}
     ${groups.done.length ? `<details class="done-group"${view.showDone ? ' open' : ''}>
       <summary class="section-title">✅ Completed <span class="count">${groups.done.length}</span><span class="link">Show / hide</span></summary>
-      <div class="list">${groups.done.map((p) => planRow(p, false, showGroup)).join('')}</div></details>` : ''}`;
+      <div class="list">${groups.done.map((p) => planRow(p, false, showGroup)).join('')}</div></details>` : ''}`}`;
 }
 
 /* ── Inspiration ── */
@@ -1305,8 +1323,10 @@ function openPlan(id) {
   const p = S.plans.find((x) => x.id === id);
   if (!p) return;
   p.steps ||= [];
+  const simpleP = !!groupOf(p)?.simple;
   const planSecs = S.sections.filter((s) => s.type === 'plan');
   const draw = () => {
+    if (!$('#planSteps')) return;
     $('#planSteps').innerHTML = p.steps.map((s) => `
       <div class="step${s.done ? ' done' : ''}" data-sid="${s.id}">
         <button class="check sq${s.done ? ' on' : ''}" data-step="toggle" style="width:22px;height:22px">${svgCheck}</button>
@@ -1329,16 +1349,16 @@ function openPlan(id) {
         <input class="title-input" id="pTitle" placeholder="Plan name" value="${esc(p.title)}" />
       </div>
       <div class="grid-2" style="gap:0 14px">
-        <div class="field"><label>Due date</label><input type="date" class="input" id="pDue" value="${p.due || ''}" /></div>
+        ${simpleP ? '' : `<div class="field"><label>Due date</label><input type="date" class="input" id="pDue" value="${p.due || ''}" /></div>`}
         ${planSecs.length > 1 || planSecs.some((x) => (x.groups || []).length) ? `<div class="field"><label>Group</label><select class="select" id="pSec">${planSecs.map((x) => `<option value="${x.id}|"${x.id === p.sectionId && !p.groupId ? ' selected' : ''}>${esc(x.icon)} ${esc(x.name)}</option>${(x.groups || []).map((g) => `<option value="${x.id}|${g.id}"${x.id === p.sectionId && p.groupId === g.id ? ' selected' : ''}>&nbsp;&nbsp;&nbsp;${esc(x.name)} › ${esc(g.icon)} ${esc(g.name)}</option>`).join('')}`).join('')}</select></div>` : '<div></div>'}
       </div>
-      <div class="field"><span class="field-label">Priority</span>
+      ${simpleP ? '' : `<div class="field"><span class="field-label">Priority</span>
         <div class="seg" id="pPrio">${['Normal', 'High', 'Urgent'].map((l, i) => `<button data-v="${i}" class="${(p.priority || 0) === i ? 'on' : ''}">${['⚪', '🟡', '🔴'][i]} ${l}</button>`).join('')}</div>
       </div>
       <div class="field"><span class="field-label">Steps <span id="stepCount" style="color:var(--ink-3);font-weight:500"></span></span>
         <div class="steps" id="planSteps"></div>
         <form id="stepForm" style="display:flex;gap:8px;margin-top:6px"><input class="input" id="stepIn" placeholder="+ Add a step (Enter)" autocomplete="off" /><button class="btn btn-ghost" type="submit">Add</button></form>
-      </div>
+      </div>`}
       <div class="field"><label>Notes</label>${richEditor('pNote', p.note || '', 'textarea rich-box', 'Details, ideas, links…')}</div>
     </div></div>`, {
     type: 'plan', id, item: p,
@@ -1347,19 +1367,19 @@ function openPlan(id) {
   draw();
   const upd = () => save(true);
   $('#pTitle').addEventListener('input', (e) => { p.title = e.target.value; upd(); });
-  $('#pDue').addEventListener('change', (e) => { p.due = e.target.value || ''; upd(); });
+  $('#pDue')?.addEventListener('change', (e) => { p.due = e.target.value || ''; upd(); });
   bindRich($('#pNote'), (v) => { p.note = v; upd(); });
   $('#pSec')?.addEventListener('change', (e) => { const [sid, gid] = e.target.value.split('|'); p.sectionId = sid; p.groupId = gid || ''; $('.crumb').innerHTML = secName(p.sectionId); upd(); });
   $('#pDone').addEventListener('click', (e) => { p.done = !p.done; p.doneAt = p.done ? Date.now() : 0; e.currentTarget.classList.toggle('on', p.done); upd(); });
-  $('#pPrio').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; p.priority = +b.dataset.v; $$('#pPrio button').forEach((x) => x.classList.toggle('on', x === b)); upd(); });
-  $('#stepForm').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#stepIn').value.trim(); if (!v) return; p.steps.push({ id: uid(), text: v, done: false }); $('#stepIn').value = ''; draw(); upd(); });
-  $('#planSteps').addEventListener('click', (e) => {
+  $('#pPrio')?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; p.priority = +b.dataset.v; $$('#pPrio button').forEach((x) => x.classList.toggle('on', x === b)); upd(); });
+  $('#stepForm')?.addEventListener('submit', (e) => { e.preventDefault(); const v = $('#stepIn').value.trim(); if (!v) return; p.steps.push({ id: uid(), text: v, done: false }); $('#stepIn').value = ''; draw(); upd(); });
+  $('#planSteps')?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-step]'); if (!b || b.dataset.step === 'text') return;
     const sid = b.closest('.step').dataset.sid; const s = p.steps.find((x) => x.id === sid);
     if (b.dataset.step === 'toggle') s.done = !s.done; else p.steps = p.steps.filter((x) => x.id !== sid);
     draw(); upd();
   });
-  $('#planSteps').addEventListener('input', (e) => { if (e.target.dataset.step !== 'text') return; const s = p.steps.find((x) => x.id === e.target.closest('.step').dataset.sid); s.text = e.target.value; upd(); });
+  $('#planSteps')?.addEventListener('input', (e) => { if (e.target.dataset.step !== 'text') return; const s = p.steps.find((x) => x.id === e.target.closest('.step').dataset.sid); s.text = e.target.value; upd(); });
   if (!p.title) setTimeout(() => $('#pTitle').focus(), 280);
 }
 
@@ -1772,6 +1792,7 @@ function groupModal(secId, gid) {
     <p class="desc">Split ${esc(sec.icon)} ${esc(sec.name)} into smaller lists — e.g. School, Work, Side project</p>
     <div class="field"><label>Name</label><input class="input" id="gName" maxlength="30" placeholder="e.g. School" value="${esc(g?.name || '')}" /></div>
     ${emojiField('gIcon', st.icon)}
+    <label class="simple-opt"><input type="checkbox" id="gSimple" ${g?.simple ? 'checked' : ''} /><span><b>Simple list</b><small>No dates, priority or steps — just a checklist (great for a bucket list)</small></span></label>
     <div class="modal-actions">
       ${g ? `<button class="btn btn-danger left" id="gDel">Delete</button>` : ''}
       <button class="btn btn-ghost" data-act="modal-no">Cancel</button>
@@ -1781,8 +1802,9 @@ function groupModal(secId, gid) {
   const submit = () => {
     const name = $('#gName').value.trim();
     if (!name) { $('#gName').focus(); return toast('Please enter a name'); }
-    if (g) { g.name = name; g.icon = st.icon; save(); closeModal(); render(); }
-    else { const ng = { id: uid(), name, icon: st.icon }; sec.groups.push(ng); save(); closeModal(); go(`#s-${sec.id}-${ng.id}`); }
+    const simple = $('#gSimple').checked;
+    if (g) { g.name = name; g.icon = st.icon; g.simple = simple; save(); closeModal(); render(); }
+    else { const ng = { id: uid(), name, icon: st.icon, simple }; sec.groups.push(ng); save(); closeModal(); go(`#s-${sec.id}-${ng.id}`); }
   };
   $('#gSave').addEventListener('click', submit);
   $('#gName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) submit(); });
@@ -2124,7 +2146,7 @@ document.addEventListener('submit', (e) => {
   }
   if (f.dataset.form === 'quick-plan') {
     const v = f.title.value.trim(); if (!v) { f.title.focus(); return toast('Type a plan first'); }
-    S.plans.push({ id: uid(), sectionId: f.dataset.sec, groupId: f.dataset.group || '', title: v, note: '', due: f.due.value || '', priority: 0, done: false, steps: [], created: Date.now() });
+    S.plans.push({ id: uid(), sectionId: f.dataset.sec, groupId: f.dataset.group || '', title: v, note: '', due: f.due?.value || '', priority: 0, done: false, steps: [], created: Date.now() });
     save(); render(); toast(`Added ✓`); setTimeout(() => $('[data-form="quick-plan"] input[name="title"]')?.focus(), 0);
   }
 });

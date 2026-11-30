@@ -1,5 +1,5 @@
 /* Grove — Service Worker */
-const VERSION = 'grove-v2.7.5';
+const VERSION = 'grove-v2.8.0';
 const SHELL = [
   './',
   './index.html',
