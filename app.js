@@ -800,7 +800,7 @@ function posterCard(x) {
     ${posterHTML(x)}
     <div class="pc-title">${esc(x.title || 'Untitled')}</div>
     ${sub ? `<div class="pc-sub">${esc(sub)}</div>` : ''}
-    ${x.rating ? `<div class="pc-rate">★ ${x.rating}.0</div>` : ''}
+    ${x.rating && x.kind === 'film' ? `<div class="pc-rate">★ ${x.rating}.0</div>` : ''}
     ${(x.lines || []).length ? `<div class="pc-lines">📑 ${x.lines.length} line${x.lines.length === 1 ? '' : 's'}</div>` : ''}
     ${x.note ? `<div class="pc-note">${esc(plain(x.note)).trim()}</div>` : ''}
   </button>`;
@@ -1415,7 +1415,7 @@ function openInspo(id, draft) {
             <input class="i-title-in" id="iTitle" placeholder="${k.label} title" value="${esc(x.title)}" />
             <input class="i-sub-in" id="iWho" value="${esc(x.who)}" placeholder="${k.who}" />
             <input class="i-sub-in" type="date" id="iDate" value="${x.date || ''}" />
-            <div class="star-pick" id="iRate">${[1, 2, 3, 4, 5].map((n) => `<button data-v="${n}" class="${n <= x.rating ? 'on' : ''}" aria-label="${n} stars">★</button>`).join('')}</div>
+            ${x.kind === 'film' ? '' : '<!--'}<div class="star-pick" id="iRate">${[1, 2, 3, 4, 5].map((n) => `<button data-v="${n}" class="${n <= x.rating ? 'on' : ''}" aria-label="${n} stars">★</button>`).join('')}</div>${x.kind === 'film' ? '' : '-->'}
             ${x.img ? '<button class="link-btn" id="iImgDel">Remove image</button>' : ''}
           </div>
         </div>
@@ -1593,7 +1593,7 @@ function plain(v) {
 }
 function richValue(el) { const h = cleanHTML(el.innerHTML); return plain(h).trim() ? h : ''; }
 function richEditor(id, value, cls, ph) {
-  return `<div class="rich ${cls}${value && plain(value).trim() ? '' : ' is-empty'}" id="${id}" contenteditable="true" data-ph="${esc(ph)}" spellcheck="true">${richHTML(value)}</div>`;
+  return `<div class="rich ${cls}${value && plain(value).trim() ? '' : ' is-empty'}" id="${id}" contenteditable="true" data-ph="${esc(ph)}" spellcheck="false">${richHTML(value)}</div>`;
 }
 /* hook an editor to a field: saves cleaned HTML on every change */
 function bindRich(el, onChange) {
