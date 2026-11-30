@@ -59,14 +59,14 @@ let animateOpen = null;
 function seed() {
   const s = (name, icon, type) => ({ id: uid(), name, icon, type, created: Date.now() });
   const memo = s('Memo', '📝', 'memo');
-  const plan = s('Plan', '🎯', 'plan');
+  const plan = { ...s('Bucket list', '⭐', 'plan'), bucket: true };
   const routine = s('Routine', '🌱', 'routine');
   const inspo = s('Inspiration', '✨', 'inspo');
   const faith = s('Faith', '🙏', 'faith');
   const words = s('Words', '📒', 'words');
   const now = Date.now();
   return {
-    v: 5,
+    v: 6,
     _pristine: true,
     sections: [memo, plan, routine, inspo, faith, words],
     faith: [],
@@ -80,12 +80,11 @@ function seed() {
       {
         id: uid(), sectionId: memo.id, pinned: true, created: now, updated: now,
         title: 'Welcome to Grove 🌿',
-        body: '• Six spaces to grow in:\n  - Memo: notes, thoughts, journaling, ideas\n  - Plan: tasks, goals, projects\n  - Routine: daily or weekly habits\n  - Inspiration: films, books, quotes\n  - Faith: QT, prayer, verses\n  - Words: 한글 · English 단어장\n\n• Give a routine a time and turn on notifications in Settings to get reminded.\n• On your phone, "Add to Home Screen" to use Grove like an app.\n\nFeel free to delete this memo.',
+        body: '• Six spaces to grow in:\n  - Memo: notes, thoughts, journaling, ideas\n  - Bucket list: things to do in life\n  - Routine: daily or weekly habits\n  - Inspiration: films, books, quotes\n  - Faith: QT, prayer, verses\n  - Words: 한글 · English 단어장\n\n• Give a routine a time and turn on notifications in Settings to get reminded.\n• On your phone, "Add to Home Screen" to use Grove like an app.\n\nFeel free to delete this memo.',
       },
     ],
     plans: [
-      { id: uid(), sectionId: plan.id, title: 'Explore Grove', note: '', due: dkey(), priority: 1, done: false, created: now,
-        steps: [{ id: uid(), text: 'Create a new section', done: false }, { id: uid(), text: 'Check off a routine', done: false }, { id: uid(), text: 'Turn on notifications', done: false }] },
+      { id: uid(), sectionId: plan.id, title: 'See the northern lights', note: '', due: '', priority: 0, done: false, created: now, steps: [] },
     ],
     routines: [
       { id: uid(), sectionId: routine.id, name: 'Drink a glass of water', icon: '💧', times: ['08:00', '13:00', '17:00'], days: [0, 1, 2, 3, 4, 5, 6], created: now },
@@ -124,6 +123,18 @@ function normalize(d) {
   if (d.v < 5) {
     if (!d.sections.some((s) => s.type === 'words')) d.sections.push({ id: uid(), name: 'Words', icon: '📒', type: 'words', created: 1763510000000 });
     d.v = 5;
+  }
+  if ((d.v || 0) < 6) {
+    for (const sec of d.sections.filter((x) => x.type === 'plan' && !x.bucket)) {
+      const simpleIds = new Set((sec.groups || []).filter((g) => g.simple || /버킷|bucket/i.test(g.name)).map((g) => g.id));
+      for (const p of d.plans.filter((x) => x.sectionId === sec.id)) {
+        if (simpleIds.has(p.groupId)) p.groupId = ''; else p.archived = true;
+      }
+      sec.bucket = true;
+      if (sec.name === 'Plan') sec.name = 'Bucket list';
+      if (sec.icon === '🎯') sec.icon = '⭐';
+    }
+    d.v = Math.max(d.v || 0, 6);
   }
   d.sections.forEach((s) => { if (s.type === 'plan') { s.groups ||= []; s.groups.forEach((g) => { if (g.simple === undefined && /버킷|bucket/i.test(g.name)) g.simple = true; }); } });
   d.routines.forEach((r) => { if (!Array.isArray(r.times)) r.times = r.time ? [r.time] : []; delete r.time; });
@@ -265,7 +276,7 @@ function renderSidebar() {
     : s.type === 'inspo' ? S.inspos.filter((x) => x.sectionId === s.id).length
     : s.type === 'words' ? S.words.filter((x) => x.sectionId === s.id).length
     : s.type === 'faith' ? (S.faith.filter((x) => x.sectionId === s.id && x.kind === 'prayer' && !x.answered).length || '')
-    : s.type === 'plan' ? S.plans.filter((p) => p.sectionId === s.id && !p.done).length
+    : s.type === 'plan' ? S.plans.filter((p) => p.sectionId === s.id && !p.done && !p.archived).length
       : (() => { const rs = S.routines.filter((r) => r.sectionId === s.id && isOn(r)); return rs.length ? `${rs.filter((r) => isChecked(r.id)).length}/${rs.length}` : ''; })();
   $('#sidebar').innerHTML = `
     <div class="brand">
@@ -276,7 +287,7 @@ function renderSidebar() {
     <div class="nav-head"><span>SECTIONS</span></div>
     <div class="nav-sections">
       ${S.sections.map((s) => {
-        const gs = s.type === 'plan' ? (s.groups || []) : [];
+        const gs = s.type === 'plan' && !s.bucket ? (s.groups || []) : [];
         const open = gs.length && navOpen.has(s.id);
         return `
         <button class="nav-item${active('section', s.id, s.type === 'plan' ? null : undefined)}${gs.length ? ' has-sub' : ''}${open ? ' expanded' : ''}" data-act="${gs.length ? 'nav-parent' : 'go'}" data-id="${s.id}" data-to="#s-${s.id}">
@@ -672,7 +683,7 @@ function planRow(p, showSec, showGroup) {
       <button class="p-main" data-act="open-plan" data-id="${p.id}">
         <div class="p-title">${esc(p.title || 'Untitled')}</div>
         <div class="p-meta">
-          ${groupOf(p)?.simple ? '' : `<span class="prio p${p.priority || 0}"></span>`}
+          ${groupOf(p)?.simple || (!p.archived && S.sections.find((x) => x.id === p.sectionId)?.bucket) ? '' : `<span class="prio p${p.priority || 0}"></span>`}
           ${p.due ? `<span class="chip${g === 'overdue' ? ' over' : g === 'today' ? ' today' : ''}">📅 ${dueLabel(p.due)}</span>` : ''}
           ${p.steps?.length ? `<span class="chip">${sd}/${p.steps.length}</span><span class="mini-bar"><i style="width:${(sd / p.steps.length) * 100}%"></i></span>` : ''}
           ${grp ? `<span class="chip sec">${esc(grp.icon)} ${esc(grp.name)}</span>` : ''}
@@ -681,7 +692,29 @@ function planRow(p, showSec, showGroup) {
       </button>
     </div>`;
 }
+function renderBucketSection(sec) {
+  const mine = S.plans.filter((p) => p.sectionId === sec.id);
+  const items = mine.filter((p) => !p.archived);
+  const open = items.filter((p) => !p.done).sort((a, b) => a.created - b.created);
+  const done = items.filter((p) => p.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  const old = mine.filter((p) => p.archived).sort((a, b) => (a.done - b.done) || a.created - b.created);
+  return `
+    ${sectionHead(sec, `${open.length} to go · ${done.length} done`)}
+    <form class="card plan-add" data-form="quick-plan" data-sec="${sec.id}" data-group="">
+      <input name="title" placeholder="Add to your bucket list…" autocomplete="off" enterkeyhint="done" />
+      <button class="btn btn-primary btn-sm" type="submit">Add</button>
+    </form>
+    ${!items.length ? `<div class="empty" style="margin-top:14px"><div class="e-icon">${esc(sec.icon)}</div>What do you want to do in your life?</div>` : ''}
+    ${open.length ? `<div class="list bucket-list">${open.map(bucketRow).join('')}</div>` : ''}
+    ${done.length ? `<details class="done-group"${view.showDone ? ' open' : ''}>
+      <summary class="section-title">✨ Done <span class="count">${done.length}</span><span class="link">Show / hide</span></summary>
+      <div class="list bucket-list">${done.map(bucketRow).join('')}</div></details>` : ''}
+    ${old.length ? `<details class="done-group old-plans" data-key="old"${view.showOld ? ' open' : ''}>
+      <summary class="section-title">🗂️ Old plans <span class="count">${old.length}</span><span class="link">Show / hide</span></summary>
+      <div class="list">${old.map((p) => planRow(p, false, true)).join('')}</div></details>` : ''}`;
+}
 function renderPlanSection(sec) {
+  if (sec.bucket) return renderBucketSection(sec);
   const gl = sec.groups || [];
   const cur = view.group ? gl.find((g) => g.id === view.group) : null;
   if (view.group && !cur) view.group = null;
@@ -1324,7 +1357,8 @@ function openPlan(id) {
   const p = S.plans.find((x) => x.id === id);
   if (!p) return;
   p.steps ||= [];
-  const simpleP = !!groupOf(p)?.simple;
+  const bucketSec = S.sections.find((x) => x.id === p.sectionId)?.bucket;
+  const simpleP = !!groupOf(p)?.simple || (bucketSec && !p.archived);
   const planSecs = S.sections.filter((s) => s.type === 'plan');
   const draw = () => {
     if (!$('#planSteps')) return;
@@ -1351,7 +1385,7 @@ function openPlan(id) {
       </div>
       <div class="grid-2" style="gap:0 14px">
         ${simpleP ? '' : `<div class="field"><label>Due date</label><input type="date" class="input" id="pDue" value="${p.due || ''}" /></div>`}
-        ${planSecs.length > 1 || planSecs.some((x) => (x.groups || []).length) ? `<div class="field"><label>Group</label><select class="select" id="pSec">${planSecs.map((x) => `<option value="${x.id}|"${x.id === p.sectionId && !p.groupId ? ' selected' : ''}>${esc(x.icon)} ${esc(x.name)}</option>${(x.groups || []).map((g) => `<option value="${x.id}|${g.id}"${x.id === p.sectionId && p.groupId === g.id ? ' selected' : ''}>&nbsp;&nbsp;&nbsp;${esc(x.name)} › ${esc(g.icon)} ${esc(g.name)}</option>`).join('')}`).join('')}</select></div>` : '<div></div>'}
+        ${!simpleP && (planSecs.length > 1 || planSecs.some((x) => (x.groups || []).length)) ? `<div class="field"><label>Group</label><select class="select" id="pSec">${planSecs.map((x) => `<option value="${x.id}|"${x.id === p.sectionId && !p.groupId ? ' selected' : ''}>${esc(x.icon)} ${esc(x.name)}</option>${(x.groups || []).map((g) => `<option value="${x.id}|${g.id}"${x.id === p.sectionId && p.groupId === g.id ? ' selected' : ''}>&nbsp;&nbsp;&nbsp;${esc(x.name)} › ${esc(g.icon)} ${esc(g.name)}</option>`).join('')}`).join('')}</select></div>` : '<div></div>'}
       </div>
       ${simpleP ? '' : `<div class="field"><span class="field-label">Priority</span>
         <div class="seg" id="pPrio">${['Normal', 'High', 'Urgent'].map((l, i) => `<button data-v="${i}" class="${(p.priority || 0) === i ? 'on' : ''}">${['⚪', '🟡', '🔴'][i]} ${l}</button>`).join('')}</div>
@@ -2210,7 +2244,7 @@ document.addEventListener('change', async (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if ($('#modal').classList.contains('open')) closeModal(false); else if ($('#sheet').classList.contains('open')) closeSheet(); else closeDrawer(); }
 });
-document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.done-group')) { if (e.target.dataset.key === 'answered') view.showAnswered = e.target.open; else view.showDone = e.target.open; } }, true);
+document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.done-group')) { const k = e.target.dataset.key; if (k === 'answered') view.showAnswered = e.target.open; else if (k === 'old') view.showOld = e.target.open; else view.showDone = e.target.open; } }, true);
 
 let toastTm;
 function toast(msg) {
@@ -2221,7 +2255,7 @@ function toast(msg) {
 /* ───────── Cloud sync (end-to-end encrypted, via /api/sync + Vercel Blob) ───────── */
 const SYNC_KEY = 'grove-sync';
 const SYNC_COLS = ['sections', 'memos', 'plans', 'routines', 'inspos', 'faith', 'words', 'days'];
-const SAMPLE_TITLES = new Set(['Welcome to Grove 🌿', 'Explore Grove', 'Drink a glass of water', 'Daily reflection', 'The best time to plant a tree was 20 years ago. The second best time is now.']);
+const SAMPLE_TITLES = new Set(['Welcome to Grove 🌿', 'Explore Grove', 'Drink a glass of water', 'Daily reflection', 'See the northern lights', 'The best time to plant a tree was 20 years ago. The second best time is now.']);
 let SY = (() => { try { return JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (_) { return null; } })();
 const saveSY = () => { try { if (SY) localStorage.setItem(SYNC_KEY, JSON.stringify(SY)); else localStorage.removeItem(SYNC_KEY); } catch (_) {} };
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
