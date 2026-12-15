@@ -3,6 +3,7 @@
 // Storage: Upstash Redis when connected (built for frequent small writes; free tier 500K commands/month),
 // otherwise the original Vercel Blob store.
 import { get, put } from '@vercel/blob';
+import { createClient } from 'redis';
 
 const ID_RE = /^[a-f0-9]{64}$/;
 const IMG_RE = /^img-[a-z0-9]{6,40}$/;
@@ -14,9 +15,17 @@ const json = (body, status = 200, headers = {}) =>
 const envBy = (...sufs) => { for (const suf of sufs) { const k = Object.keys(process.env).find((n) => n === suf || n.endsWith('_' + suf)); if (k && process.env[k]) return process.env[k]; } return ''; };
 const REDIS_URL = envBy('UPSTASH_REDIS_REST_URL', 'KV_REST_API_URL');
 const REDIS_TOKEN = envBy('UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_TOKEN');
-const backend = () => (REDIS_URL && REDIS_TOKEN ? 'redis' : (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) ? 'blob' : '');
+// Vercel's plain "Redis" option gives a single redis:// connection URL instead of the REST pair
+const TCP_URL = envBy('REDIS_URL', 'KV_URL');
+const backend = () => ((REDIS_URL && REDIS_TOKEN) || TCP_URL ? 'redis' : (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) ? 'blob' : '');
 
+let tcp = null; // reused across warm invocations
 async function redis(cmd) {
+  if (!(REDIS_URL && REDIS_TOKEN)) {
+    if (!tcp) { tcp = createClient({ url: TCP_URL }); tcp.on('error', () => {}); }
+    if (!tcp.isOpen) await tcp.connect();
+    return tcp.sendCommand(cmd.map(String));
+  }
   const r = await fetch(REDIS_URL, { method: 'POST', headers: { Authorization: `Bearer ${REDIS_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(cmd) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error || `redis ${r.status}`);
@@ -36,7 +45,7 @@ function target(url) {
 export async function GET(request) {
   const url = new URL(request.url);
   const be = backend();
-  if (url.searchParams.has('ping')) return json({ ok: true, ready: !!be, backend: be, redisVars: Object.keys(process.env).filter((n) => /KV_|REDIS|UPSTASH/.test(n)).length });
+  if (url.searchParams.has('ping')) return json({ ok: true, ready: !!be, backend: be, redisVars: Object.keys(process.env).filter((n) => /KV_|REDIS|UPSTASH/.test(n)) });
   if (!be) return json({ error: 'storage-not-connected' }, 503);
   const t = target(url);
   if (!t) return json({ error: 'bad-request' }, 400);
