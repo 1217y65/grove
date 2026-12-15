@@ -10,8 +10,10 @@ const MAX = 4 * 1024 * 1024;
 const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-grove-backend': backend(), ...headers } });
 
-const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+// Vercel's Upstash integration may add a custom prefix (e.g. STORAGE_KV_REST_API_URL), so match by suffix
+const envBy = (...sufs) => { for (const suf of sufs) { const k = Object.keys(process.env).find((n) => n === suf || n.endsWith('_' + suf)); if (k && process.env[k]) return process.env[k]; } return ''; };
+const REDIS_URL = envBy('UPSTASH_REDIS_REST_URL', 'KV_REST_API_URL');
+const REDIS_TOKEN = envBy('UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_TOKEN');
 const backend = () => (REDIS_URL && REDIS_TOKEN ? 'redis' : (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) ? 'blob' : '');
 
 async function redis(cmd) {
@@ -34,7 +36,7 @@ function target(url) {
 export async function GET(request) {
   const url = new URL(request.url);
   const be = backend();
-  if (url.searchParams.has('ping')) return json({ ok: true, ready: !!be, backend: be });
+  if (url.searchParams.has('ping')) return json({ ok: true, ready: !!be, backend: be, redisVars: Object.keys(process.env).filter((n) => /KV_|REDIS|UPSTASH/.test(n)).length });
   if (!be) return json({ error: 'storage-not-connected' }, 503);
   const t = target(url);
   if (!t) return json({ error: 'bad-request' }, 400);
