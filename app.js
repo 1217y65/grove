@@ -2428,6 +2428,7 @@ function syncStatusText() {
   if (!SY) return 'Off';
   if (SY.state === 'syncing') return 'Syncing…';
   if (SY.err === 'storage-not-connected') return '⚠️ Cloud storage isn\'t connected yet';
+  if (/HTTP 5\d\d/.test(SY.err || '')) return '⚠️ Cloud storage is unavailable — your notes are safe on this device and will upload once it\'s back';
   if (SY.err) return `⚠️ Couldn't sync (${esc(SY.err)}) — will retry`;
   return SY.last ? `Synced ${relTime(SY.last)}` : 'Waiting for first sync';
 }
@@ -2439,6 +2440,9 @@ async function syncNow() {
     const url = `/api/sync?id=${SY.id}`;
     const r = await fetch(url, { cache: 'no-store' });
     let etag = null;
+    // storage moved (e.g. Blob → Redis): photos must be uploaded again to the new place
+    const be = r.headers.get('x-grove-backend');
+    if (be && SY.backend !== be) { if (SY.backend) SY.imgs = []; SY.backend = be; }
     if (r.status === 503) throw new Error('storage-not-connected');
     if (r.status === 200) {
       etag = r.headers.get('x-grove-etag') || r.headers.get('etag');
@@ -2501,7 +2505,7 @@ async function syncImages() {
     }
   }
 }
-function schedulePush() { if (!SY) return; clearTimeout(pushTimer); pushTimer = setTimeout(syncNow, 1000); }
+function schedulePush() { if (!SY) return; clearTimeout(pushTimer); pushTimer = setTimeout(syncNow, 4000); }
 document.addEventListener('visibilitychange', () => { if (document.hidden && SY && pushTimer) { clearTimeout(pushTimer); pushTimer = null; syncNow(); } });
 window.addEventListener('pagehide', () => { if (SY && pushTimer) { clearTimeout(pushTimer); pushTimer = null; syncNow(); } });
 
@@ -2787,7 +2791,7 @@ initStamps();
 if (SY) setTimeout(syncNow, 600);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
 window.addEventListener('online', () => syncNow());
-setInterval(() => { if (!document.hidden) syncNow(); }, 120000);
+setInterval(() => { if (!document.hidden) syncNow(); }, 300000);
 try { navigator.storage?.persist?.(); } catch (_) {}
 if (!SY && !localStorage.getItem('grove-gate-skip')) showGate();
 if (lockOn()) showLock();
